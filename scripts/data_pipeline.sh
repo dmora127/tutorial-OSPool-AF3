@@ -78,20 +78,37 @@ AF3_MSA_WORKERS="${PYTHON_CPU_COUNT:-1}"
 # Default: PYTHON_CPU_COUNT if set, otherwise 1.
 AF3_HMMSEARCH_N_CPU="${PYTHON_CPU_COUNT:-1}"
 
-# Check for pre-staged Alphafold3 database
+# Check for pre-staged AlphaFold3 database advertised by the execute point
 if [ -f .machine.ad ]; then
-  if grep -q 'HasAlphafold3\s*=\s*true' .machine.ad; then
-    if [ -d "/alphafold3" ] && [ "$(ls -A /alphafold3)" ]; then
-      printinfo "Host has HasAlphafold3=true and /alphafold3/ is populated."
-      EXTRACTED_DATABASE_PATH="/alphafold3"
+
+  # Extract the quoted value of SharedDatasets from the machine ClassAd
+  SHARED_DATASETS="$(
+    sed -nE \
+      's/^[[:space:]]*SharedDatasets[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' \
+      .machine.ad \
+      | head -n 1
+  )"
+
+  # Look for an AF3=<path> entry in SharedDatasets
+  if [[ "${SHARED_DATASETS}" =~ (^|[,;])[[:space:]]*AF3=([^,;]+) ]]; then
+    AF3_DATABASE_PATH="${BASH_REMATCH[2]}"
+
+    # Remove leading/trailing whitespace
+    AF3_DATABASE_PATH="${AF3_DATABASE_PATH#"${AF3_DATABASE_PATH%%[![:space:]]*}"}"
+    AF3_DATABASE_PATH="${AF3_DATABASE_PATH%"${AF3_DATABASE_PATH##*[![:space:]]}"}"
+
+    if [ -d "${AF3_DATABASE_PATH}" ] && [ "$(ls -A "${AF3_DATABASE_PATH}")" ]; then
+      printinfo "Host advertises AF3 dataset at ${AF3_DATABASE_PATH}."
+      EXTRACTED_DATABASE_PATH="${AF3_DATABASE_PATH}"
     else
-      printinfo "Host has HasAlphafold3=true but /alphafold3/ is empty — contact your system administrator at chtc@cs.wisc.edu."
+      printinfo "Host advertises AF3=${AF3_DATABASE_PATH}, but the directory does not exist or is empty — will copy and extract databases locally."
     fi
   else
-    printinfo "Host does not advertise HasAlphafold3=true — will copy and extract databases locally."
+    printinfo "Host does not advertise an AF3 dataset in SharedDatasets — will copy and extract databases locally."
   fi
+
 else
-  printinfo "No .machine.ad found — cannot verify HasAlphafold3, proceeding with copy + extraction."
+  printinfo "No .machine.ad found — cannot check SharedDatasets, proceeding with copy + extraction."
 fi
 
 ARGS="$@"
